@@ -1,0 +1,178 @@
+Codex/Cursor Prompting Blueprint
+Use this guide to systematically prompt Codex/Cursor for each backend module. Begin each
+session with a system prompt that frames the assistant’s behavior:
+System Prompt:
+You are an expert Python backend engineer. You’ll generate production-quality FastAPI cod
+
+Section 1: Zone Service
+1. Feature
+Load GeoJSON zones, simulate crowd density, update statuses, and broadcast updates.
+
+2. Prompt
+Generate a FastAPI “zone service” module:
+- Read `zones.geojson` (provided) into a MongoDB collection `zones`.
+- Define a Pydantic model `Zone` with fields: id, polygon (List[List[float]]), capacity,
+- Implement an async background task `simulate_zones()` that:
+• Every 2 seconds, generates simulated counts for each zone (use the provided `generate
+• Calculates status flags (green/yellow/red).
+• Updates MongoDB.
+• Publishes each update to Redis channel “zone_updates”.
+- Include a WebSocket endpoint `/ws/zones` that streams zone updates to clients.
+Use Motor for MongoDB, aioredis for Redis, FastAPI WebSockets, and asyncio. Provide clear
+
+3. Context to Provide
+Sample zones.geojson file with 2–3 polygon entries.
+The generate_crowd_simulation() Python snippet from Section 2.
+MongoDB URI and Redis connection details as env vars.
+
+4. Test Instructions
+Unit Test: Insert sample zones into an in-memory MongoDB, run one iteration of
+simulate_zones(), assert each zone’s current_count and status fields updated correctly.
+WebSocket Test: Use starlette.testclient to connect to /ws/zones, trigger one simulation,
+assert JSON messages arrive with correct schema.
+
+5. Additional Steps
+After generation, manually review polygon parsing and status thresholds.
+Ensure Redis pub/sub client subscription logic is non-blocking.
+
+Section 2: Routing Engine Service
+1. Feature
+Load OSM graph, build four route variants, expose /route endpoint.
+
+2. Prompt
+Generate a `routing.py` module for FastAPI:
+- On startup, fetch Ujjain graph via osmnx: `graph = ox.graph_from_place("Ujjain, Madhya
+- Build an “accessible_graph” filtering out edges with slope >5° and stairs.
+- Define a Pydantic model `RouteRequest(start: Tuple[float,float], end: Tuple[float,float
+- Implement function `calculate_route(req: RouteRequest)`: dispatch to four methods:
+• `pilgrim_route`: shortest path on `graph` + include nearest “water” POI at intervals.
+• `vip_route`: avoid red zones (query Redis for zone statuses) by inflating those edge
+• `accessible_route`: use `accessible_graph`.
+• `emergency_route`: minimize travel time weighted by real-time density (Redis).
+- Expose GET `/route` reading query params, returning `RouteResponse`.
+Include caching of common routes in Redis with TTL=60s.
+
+3. Context to Provide
+Sample OSM node-edge snippet for testing.
+Snippet showing how to read zone statuses from Redis.
+
+4. Test Instructions
+Unit Test: Mock a tiny network graph (3–4 nodes), call each route type, assert returned
+path and facility insertion.
+Integration Test: Spin up Redis with sample zone statuses, request emergency route and
+verify weight adjustments.
+
+5. Additional Steps
+Confirm coordinate precision and edge-case handling when start/end outside graph.
+Validate Redis TTL and cache hit logic.
+
+Section 3: Scenario Simulation Engine
+1. Feature
+Inject crises, model timed actions, publish incident_events.
+
+2. Prompt
+Generate `scenarios.py` module:
+- Define Pydantic model `ScenarioStep(offset: int, action: Literal["set_zone_red","recalc
+- Define `Scenario` with id, type, severity, steps: List[ScenarioStep].
+- Hardcode three scenarios: VIP delay, crowd overflow, weather spike.
+- Implement class `ScenarioSimulator` with method `inject(scenario_id: str)` that:
+• Fetches scenario template.
+• Schedules each step via `asyncio.create_task(self._execute(step))`.
+• `_execute(step)` after `offset` seconds publishes JSON to Redis channel “incident_eve
+- Expose POST `/scenario/{scenario_id}` to trigger injection.
+
+3. Context to Provide
+JSON scenario templates from your plan.
+Redis publishing snippet example.
+
+4. Test Instructions
+Unit Test: Call inject("crowd_overflow"); use a fake Redis pub/sub client to capture
+published messages; assert messages match offsets and content.
+Timing Test: Use pytest-asyncio with time-freezing to simulate offset delays.
+
+5. Additional Steps
+Ensure scheduler tasks are tracked and canceled on shutdown.
+Validate error handling for invalid scenario IDs.
+
+Section 4: WebSocket Manager
+
+1. Feature
+Centralize WebSocket connections and Redis subscriptions.
+
+2. Prompt
+Generate `websocket_manager.py`:
+- Class `ConnectionManager`:
+• `connect(WebSocket)`, `disconnect(WebSocket)`, `broadcast(message: dict)`.
+• On init, subscribe to Redis channels: “zone_updates”, “route_updates”, “incident_even
+• On Redis message, call `broadcast()` with channel name and payload.
+- Integrate into FastAPI app: include router mounting WebSocket endpoint `/ws`.
+
+3. Context to Provide
+Redis async pub/sub sample code.
+FastAPI app skeleton showing where to import and use ConnectionManager.
+
+4. Test Instructions
+Unit Test: Instantiate ConnectionManager with a fake Redis subscriber; simulate incoming
+messages; assert broadcast reaches mock WebSocket objects.
+Integration Test: Launch FastAPI test server, connect two WebSocket clients, publish one
+Redis message, assert both clients receive it.
+
+5. Additional Steps
+Confirm no blocking on Redis subscription.
+Handle client backpressure cases (slow consumers).
+
+Section 5: Volunteer Assignment Service (Optional core)
+1. Feature
+Assign volunteers to incidents and expose /volunteers REST endpoint.
+
+2. Prompt
+Generate `volunteers.py`:
+- Pydantic model `Volunteer(id: str, location: Tuple[float,float], status: Literal["free"
+- MongoDB collection `volunteers`.
+- On Redis “incident_events”, assign nearest free volunteers to the incident location.
+- Publish assignments to Redis channel “volunteer_updates”.
+- GET `/volunteers/available` returns list of free volunteers.
+
+3. Context to Provide
+Sample volunteer documents.
+Redis and MongoDB connection code.
+
+4. Test Instructions
+Unit Test: Seed volunteers in test DB, simulate incident at a location, call handler, assert
+correct volunteer status update and Redis publish.
+API Test: Call /volunteers/available after assignments; assert updated list.
+
+5. Additional Steps
+Ensure assignment respects capacity limits.
+Handle no-volunteer-available gracefully.
+
+Final Integration Prompt
+1. Feature
+Docker Compose orchestration and CI smoke tests.
+
+2. Prompt
+Generate `docker-compose.yml` and CI script:
+- Services: `app` (FastAPI), `redis`, `mongo`.
+- Environment variables for URIs.
+- CI shell script `ci.sh` that:
+• Builds Docker images.
+• Starts services.
+• Runs pytest suite.
+• Runs a smoke test: calls GET `/route` and connects `/ws/zones`, asserts status code 2
+
+3. Context
+Provide existing Dockerfile for FastAPI.
+Sample pytest commands.
+
+4. Test Instructions
+CI Run: Execute ci.sh on a clean machine; assert zero failures and correct smoke-test
+outputs.
+
+5. Additional Steps
+Include healthcheck definitions in Compose.
+Add comments for scaling options.
+Use this blueprint to structure your interactions with Codex/Cursor. Each prompt is narrowly
+focused, supplies necessary context, specifies expected tests, and ensures high-quality,
+reviewable code that fits seamlessly into the Dhara backend.
+
+

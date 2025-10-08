@@ -1,0 +1,206 @@
+Backend Feature Implementation Plan
+This section details a comprehensive backend strategy for the three core features, in
+descending order of importance for your demo. Each feature plan covers:
+1. Data required
+2. Data source
+3. Implementation approach
+4. Data utilization
+5. Technical implementation outline
+6. Integration steps
+
+1. Real-Time Zone Density Visualization
+1.1 Data Required
+Zone definitions: polygon coordinates, capacity thresholds
+Live density metrics: number of pilgrims per zone, timestamp
+Facility locations: water points, medical stations, toilets
+
+1.2 Data Source
+Zone definitions: pre-defined GeoJSON for Ujjain wards (from OSM/Government OGD
+Platform)
+Facility locations: OSM points of interest, manually curated CSV
+Simulated density: generated via internal crowd simulator
+
+1.3 Implementation Approach
+1. Load static GeoJSON into a “zones” collection.
+2. Simulate crowd movements per zone every 2 seconds.
+3. Compute density = simulated count ÷ zone capacity.
+4. Assign a status flag:
+density <50% ⇒ “green”
+50–80% ⇒ “yellow”
+
+80% ⇒ “red”
+
+1.4 Data Utilization
+Frontend coloring of map zones
+Threshold alerts for crisis simulation
+Routing engine weight adjustments
+
+1.5 Technical Implementation Outline
+Data model: MongoDB “zones” collection with fields:
+{
+"_id": "zone123",
+"polygon": [[lat,lng],…],
+"capacity": 50000,
+"status": "green",
+"current_count": 25000,
+"last_updated": ISODate()
+}
+
+Simulator task: Async background task in FastAPI:
+Queries current counts from Redis or generator
+Updates MongoDB and publishes to Redis pub/sub channel “zone_updates”
+WebSocket broadcaster: Subscribes to “zone_updates”, pushes JSON to connected clients
+
+1.6 Integration Steps
+1. Deploy GeoJSON loader on startup.
+2. Start crowd simulator after DB ready.
+3. Publish each update to Redis.
+4. Route updates via WebSocket to frontend and crisis module.
+
+2. Multi-Priority Routing Engine
+2.1 Data Required
+Graph topology: street network graph with weights
+Facility metadata: rest stops, ramps, security checkpoints
+Zone statuses: to influence dynamic costs
+
+2.2 Data Source
+OSM: Download Ujjain extract via Overpass / MapTiler
+Facility metadata: from zone service, CSV or MongoDB
+
+2.3 Implementation Approach
+1. Build two graph variants:
+Default graph (full network)
+Accessibility graph (filtered edges with slope or stairs)
+2. Implement four route algorithms:
+Pilgrim: minimize distance + include rest-stop waypoints
+VIP: maximize security corridor scores, avoid red zones
+Accessible: use accessibility graph, avoid steep edges
+Emergency: minimize time, weight roads by current density
+
+2.4 Data Utilization
+Route calculation called on demand from frontend
+Dynamic re-routing triggered by zone status changes
+Incident response emergency routes
+
+2.5 Technical Implementation Outline
+Graph ingestion: Use osmnx to load and prune for accessible graph
+Routing library: Use networkx for Dijkstra/A*
+Facility integration: Pre-compute nearest facility nodes
+Service endpoint:
+GET /route?start=lat,lng&end=lat,lng&type=pilgrim
+
+Response: list of waypoints, estimated_time, facilities_on_route
+
+2.6 Integration Steps
+1. Load and cache graphs in Redis or memory at startup.
+2. Expose route API in FastAPI.
+3. Subscribe to “zone_updates” to adjust dynamic edge weights.
+4. Trigger re-routing if zone status changes during an active route session and notify via
+WebSocket channel “route_updates.”
+
+3. Crisis Response & Scenario Simulation
+3.1 Data Required
+Incident definitions: type, location, severity rules
+Zone statuses & route data for impact modeling
+Volunteer availability: volunteer locations and counts
+
+3.2 Data Source
+Pre-defined scenarios: JSON templates for VIP delay, congestion surge, weather spike
+Live data: zone_updates, volunteer DB
+
+3.3 Implementation Approach
+1. Trigger scenario either manually via API or automatically by threshold breach.
+2. Model cascading effects:
+Change zone status
+Recalc routes for all user types
+Assign volunteer tasks
+3. Simulate timeline progression, updating every simulation step.
+
+3.4 Data Utilization
+Visualize on frontend simulation console
+Feed route engine for dynamic rerouting
+Drive volunteer dispatch in volunteer module
+
+3.5 Technical Implementation Outline
+Scenario engine:
+class ScenarioSimulator:
+def inject_scenario(self, scenario_id):
+# Load template: zone changes, volunteer tasks
+# Schedule timed updates via asyncio
+
+Incident data model in MongoDB:
+{
+"_id": "incident456",
+"type": "crowd_overflow",
+"zone_id": "zone123",
+"severity": "high",
+"steps": [
+{"time_offset": 0, "action": "set_zone_red"},
+{"time_offset": 30, "action": "recalc_routes"},
+
+{"time_offset": 60, "action": "dispatch_volunteers"}
+]
+}
+
+Event bus: Use Redis pub/sub channels “incident_events” and listeners in route & volunteer
+modules
+
+3.6 Integration Steps
+1. Register scenarios at startup.
+2. Expose API endpoint to trigger scenario injection.
+3. Publish each simulation action to Redis.
+4. Modules (routing, zone, volunteer) subscribe and react:
+Zone updates
+Route recalculations
+Volunteer assignments
+
+4. Full Backend Integration Plan
+4.1 System Startup
+1. Load static data: zones, GeoJSON, facility CSV
+2. Initialize graph structures: default & accessibility graphs
+3. Connect to databases: MongoDB, Redis
+4. Start WebSocket manager and subscribe to pub/sub channels
+
+4.2 Core Services Orchestration
+1. Crowd Simulator → publishes zone_updates
+2. Zone Service → updates DB & broadcasts via WebSocket
+3. Scenario Simulator → injects incidents → publishes incident_events
+4. Routing Service → subscribes to zone_updates & incident_events, calculates routes,
+publishes route_updates
+5. Volunteer Service → subscribes to incident_events, assigns tasks, publishes
+volunteer_updates
+
+4.3 API & WebSocket Layers
+REST API for:
+Route requests (/route)
+Scenario triggers (/scenario)
+Volunteer task queries (/volunteers)
+
+WebSocket channels:
+zone_updates
+route_updates
+incident_events
+volunteer_updates
+
+4.4 Data Flow Sequence
+1. Simulator → zone count → Redis → WebSocket → frontend map
+2. User requests route → Routing service → returns waypoints
+3. Scenario injected → Redis events → Zone & Routing modules respond → updates
+propagate
+4. Volunteer assignments → volunteer module → WebSocket → volunteer UI
+
+4.5 Deployment Considerations
+Docker Compose orchestrating: FastAPI app, Redis, MongoDB
+Environment variables for API keys (Google Maps backup)
+Load balancing for WebSocket endpoints
+Health checks on each microservice
+
+4.6 Testing & Validation
+Unit tests for each service (FastAPI + pytest)
+Integration tests simulating full scenario (async test clients)
+Load tests on WebSocket for 1,000+ connections (locust)
+Demo rehearsals with scripted scenario playback
+This detailed plan ensures each core feature is built methodically, integrated seamlessly,
+and demonstrated convincingly for your offline hackathon round.
+
+

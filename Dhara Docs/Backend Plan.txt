@@ -1,0 +1,1703 @@
+DHARA BACKEND: DETAILED FEATURE
+IMPLEMENTATION PLAN
+FEATURE PRIORITY RANKING FOR DEMO
+Based on demo impact and judge appeal, here's the priority order:
+1. Real-Time Zone Management System (Highest Visual Impact)
+2. Multi-Priority Routing Engine (Core Differentiation)
+3. WebSocket Live Data Streaming (Technical Excellence)
+4. Crisis Scenario Simulation (Government Appeal)
+5. Predictive Analytics Engine (AI/ML Showcase)
+6. Emergency Alert System (Safety Focus)
+7. Volunteer Coordination Interface (Operational Readiness)
+
+FEATURE 1: REAL-TIME ZONE MANAGEMENT SYSTEM
+Priority: CRITICAL - This is your visual wow factor
+
+1. Data Required
+{
+"zone_data": {
+"zone_id": "ramghat_main",
+"name": "Ramghat Main Area",
+"geometry": {
+"type": "Polygon",
+"coordinates": [[[75.7849, 23.1815], [75.7859, 23.1815], ...]]
+},
+"capacity": {
+"safe": 15000,
+"moderate": 25000,
+"critical": 35000
+},
+"current_metrics": {
+"crowd_density": 18500,
+"temperature": 42.5,
+"humidity": 68,
+"noise_level": 75,
+"air_quality": 180
+
+},
+"facilities": {
+"water_points": 8,
+"medical_posts": 2,
+"toilets": 12,
+"security_posts": 4
+},
+"status": "moderate",
+"last_updated": "2025-10-06T09:30:15Z"
+}
+}
+
+2. Data Sources
+Primary: Simulated crowd data based on realistic patterns
+Geographic: OpenStreetMap polygon data for Ujjain zones
+Weather: OpenWeatherMap API for temperature/humidity
+Facilities: Manual mapping of actual Ujjain infrastructure
+Historical: Past Kumbh Mela crowd patterns for realistic simulation
+
+3. Implementation Approach
+Zone Definition Strategy
+# Define Ujjain pilgrimage zones based on actual geography
+UJJAIN_ZONES = {
+"mahakal_temple": {
+"center": [75.7849, 23.1765],
+"radius": 500, # meters
+"capacity": {"safe": 20000, "moderate": 35000, "critical": 50000},
+"type": "temple_complex"
+},
+"ramghat": {
+"center": [75.7889, 23.1815],
+"radius": 800,
+"capacity": {"safe": 15000, "moderate": 25000, "critical": 40000},
+"type": "bathing_ghat"
+},
+"harsiddhi_temple": {
+"center": [75.7726, 23.1947],
+"radius": 300,
+"capacity": {"safe": 8000, "moderate": 15000, "critical": 25000},
+"type": "temple"
+},
+"kal_bhairav": {
+"center": [75.7858, 23.1889],
+"radius": 250,
+"capacity": {"safe": 5000, "moderate": 10000, "critical": 18000},
+"type": "temple"
+},
+"shipra_river_north": {
+
+"center": [75.7901, 23.1832],
+"radius": 1000,
+"capacity": {"safe": 25000, "moderate": 40000, "critical": 60000},
+"type": "river_area"
+}
+}
+
+4. How Data Will Be Used
+Frontend Map Visualization: Color-code zones based on density status
+Route Planning: Avoid high-density zones for route optimization
+Alert Generation: Trigger warnings when zones approach critical capacity
+Resource Allocation: Deploy additional volunteers/facilities to stressed zones
+Predictive Modeling: Feed into crowd prediction algorithms
+
+5. Technical Implementation
+Zone Manager Class
+import asyncio
+import redis
+import json
+from datetime import datetime
+from geopy.distance import geodesic
+from typing import Dict, List, Tuple
+class ZoneManager:
+def __init__(self):
+self.redis_client = redis.Redis(host='localhost', port=6379, db=0)
+self.zones = self.load_zone_definitions()
+self.crowd_simulator = CrowdSimulator()
+def load_zone_definitions(self) -> Dict:
+"""Load zone boundaries from OSM data or predefined coordinates"""
+zones = {}
+for zone_id, config in UJJAIN_ZONES.items():
+# Create circular zone from center point and radius
+zones[zone_id] = self.create_zone_polygon(
+config['center'],
+config['radius'],
+config['capacity']
+)
+return zones
+def create_zone_polygon(self, center: List[float], radius: int, capacity: Dict) -> Di
+"""Generate polygon coordinates for circular zone"""
+import math
+# Generate 20-point polygon approximating circle
+points = []
+for i in range(20):
+
+angle = 2 * math.pi * i / 20
+# Convert radius from meters to degrees (approximate)
+lat_offset = (radius / 111000) * math.cos(angle)
+lng_offset = (radius / (111000 * math.cos(math.radians(center[1])))) * math.s
+points.append([
+center[0] + lng_offset,
+center[1] + lat_offset
+])
+
+# longitude
+# latitude
+
+return {
+"geometry": {
+"type": "Polygon",
+"coordinates": [points]
+},
+"capacity": capacity,
+"center": center
+}
+async def calculate_zone_density(self, zone_id: str) -> Dict:
+"""Calculate current crowd density for a zone"""
+# Get simulated crowd data
+base_crowd = await self.crowd_simulator.get_zone_crowd(zone_id)
+# Add time-based variations
+current_hour = datetime.now().hour
+time_multiplier = self.get_time_multiplier(current_hour, zone_id)
+# Add weather impact
+weather_data = await self.get_weather_data()
+weather_multiplier = self.calculate_weather_impact(weather_data)
+# Calculate final density
+current_density = int(base_crowd * time_multiplier * weather_multiplier)
+# Determine status
+capacity = self.zones[zone_id]['capacity']
+if current_density < capacity['safe']:
+status = 'safe'
+elif current_density < capacity['moderate']:
+status = 'moderate'
+else:
+status = 'critical'
+zone_data = {
+"zone_id": zone_id,
+"current_density": current_density,
+"capacity": capacity,
+"status": status,
+"percentage_full": (current_density / capacity['critical']) * 100,
+"weather": weather_data,
+"timestamp": datetime.now().isoformat()
+}
+# Cache in Redis
+await self.cache_zone_data(zone_id, zone_data)
+
+return zone_data
+def get_time_multiplier(self, hour: int, zone_id: str) -> float:
+"""Calculate crowd multiplier based on time and zone type"""
+if "temple" in zone_id:
+# Temple areas busier during early morning (4-8 AM) and evening (6-10 PM)
+if 4 <= hour <= 8:
+return 1.8
+elif 18 <= hour <= 22:
+return 1.6
+elif 9 <= hour <= 17:
+return 1.2
+else:
+return 0.4
+elif "ghat" in zone_id:
+# Bathing areas busier during early morning
+if 4 <= hour <= 10:
+return 2.0
+elif 16 <= hour <= 19:
+return 1.4
+else:
+return 0.7
+else:
+return 1.0
+def calculate_weather_impact(self, weather: Dict) -> float:
+"""Reduce crowds in extreme weather"""
+temp = weather.get('temperature', 25)
+if temp > 45: # Extreme heat
+return 0.6
+elif temp > 40: # Very hot
+return 0.8
+elif temp < 5: # Very cold
+return 0.7
+else:
+return 1.0
+async def cache_zone_data(self, zone_id: str, data: Dict):
+"""Store zone data in Redis for fast access"""
+# Store individual zone data
+await self.redis_client.hset(f"zone:{zone_id}", mapping=data)
+# Store in zone list for quick retrieval
+await self.redis_client.sadd("active_zones", zone_id)
+# Set expiration (5 minutes)
+await self.redis_client.expire(f"zone:{zone_id}", 300)
+
+Crowd Simulation Engine
+class CrowdSimulator:
+def __init__(self):
+self.base_crowds = {
+"mahakal_temple": 15000,
+"ramghat": 8000,
+"harsiddhi_temple": 4000,
+"kal_bhairav": 2500,
+"shipra_river_north": 12000
+}
+self.event_probability = 0.15 # 15% chance of event per update
+async def get_zone_crowd(self, zone_id: str) -> int:
+"""Get current crowd estimate for zone"""
+import random
+base = self.base_crowds.get(zone_id, 1000)
+# Add random variation (±20%)
+variation = random.uniform(0.8, 1.2)
+# Add special events randomly
+if random.random() < self.event_probability:
+event_multiplier = random.uniform(1.3, 2.0)
+# Store event in Redis for consistency
+await self.redis_client.setex(f"event:{zone_id}", 300, event_multiplier)
+else:
+# Check if existing event
+existing_event = await self.redis_client.get(f"event:{zone_id}")
+event_multiplier = float(existing_event) if existing_event else 1.0
+return int(base * variation * event_multiplier)
+def generate_historical_pattern(self, zone_id: str, days: int = 30) -> List[Dict]:
+"""Generate realistic historical data for ML training"""
+import random
+from datetime import datetime, timedelta
+patterns = []
+base_crowd = self.base_crowds.get(zone_id, 1000)
+for day in range(days):
+date = datetime.now() - timedelta(days=day)
+for hour in range(24):
+# Time-based pattern
+if "temple" in zone_id:
+if 4 <= hour <= 8:
+multiplier = random.uniform(1.5, 2.0)
+elif 18 <= hour <= 22:
+multiplier = random.uniform(1.3, 1.8)
+else:
+multiplier = random.uniform(0.3, 0.8)
+else:
+multiplier = random.uniform(0.5, 1.5)
+
+# Weather impact
+temp = random.uniform(15, 48)
+if temp > 45:
+multiplier *= 0.6
+elif temp > 40:
+multiplier *= 0.8
+# Weekend effect
+if date.weekday() >= 5:
+multiplier *= 1.3
+
+# Ujjain temperature range
+
+# Saturday, Sunday
+
+# Festival effect (random)
+if random.random() < 0.05: # 5% chance of festival day
+multiplier *= random.uniform(2.0, 3.5)
+crowd_count = int(base_crowd * multiplier)
+patterns.append({
+"zone_id": zone_id,
+"timestamp": date.replace(hour=hour).isoformat(),
+"crowd_density": crowd_count,
+"temperature": temp,
+"day_of_week": date.weekday(),
+"hour": hour
+})
+return patterns
+
+6. Full Implementation Plan
+Day 1: Foundation (4 Hours)
+1. Hour 1: Set up Redis, define zone boundaries from OSM data
+2. Hour 2: Implement basic ZoneManager class with polygon creation
+3. Hour 3: Build crowd simulation algorithms with realistic patterns
+4. Hour 4: Create Redis caching layer and basic API endpoints
+
+Day 2: Enhancement (4 Hours)
+1. Hour 1: Add weather integration and time-based crowd variations
+2. Hour 2: Implement event simulation (festivals, VIP visits)
+3. Hour 3: Create historical data generation for ML training
+4. Hour 4: Add zone status calculation and alert thresholds
+
+Integration Points
+Frontend: WebSocket endpoint /ws/zones broadcasts zone updates every 3 seconds
+Routing: Zone status influences route planning (avoid critical zones)
+Alerts: Critical zones trigger emergency protocols
+Analytics: Zone data feeds predictive models
+
+API Endpoints
+# FastAPI endpoints for zone management
+@app.get("/api/zones")
+async def get_all_zones():
+"""Get current status of all zones"""
+@app.get("/api/zones/{zone_id}")
+async def get_zone_detail(zone_id: str):
+"""Get detailed information for specific zone"""
+@app.get("/api/zones/{zone_id}/history")
+async def get_zone_history(zone_id: str, hours: int = 24):
+"""Get historical crowd data for zone"""
+@app.post("/api/zones/{zone_id}/simulate")
+async def trigger_zone_event(zone_id: str, event_type: str):
+"""Manually trigger events for demo purposes"""
+
+FEATURE 2: MULTI-PRIORITY ROUTING ENGINE
+Priority: CRITICAL - Core product differentiation
+
+1. Data Required
+{
+"route_request": {
+"start": [75.7849, 23.1765],
+"end": [75.7889, 23.1815],
+"user_type": "pilgrim|vip|accessible|emergency",
+"preferences": {
+"avoid_stairs": true,
+"max_walking_distance": 5000,
+"require_water_stops": true,
+"require_medical_access": false
+},
+"current_conditions": {
+"temperature": 42,
+"time_of_day": "morning",
+"crowd_density": "moderate"
+}
+},
+"route_response": {
+
+"route_id": "route_123",
+"type": "accessible",
+"waypoints": [[75.7849, 23.1765], [75.7855, 23.1780], ...],
+"distance": 2.3,
+"estimated_time": 28,
+"difficulty_level": "easy",
+"facilities": [
+{"type": "water", "location": [75.7851, 23.1772], "distance_from_route": 50},
+{"type": "medical", "location": [75.7863, 23.1790], "distance_from_route": 120}
+],
+"zone_alerts": ["ramghat_moderate", "mahakal_safe"],
+"alternative_routes": 2
+}
+}
+
+2. Data Sources
+Road Network: OpenStreetMap road data for Ujjain
+Elevation Data: SRTM elevation data for accessibility routing
+Facility Locations: Manual mapping of water points, medical centers, toilets
+Real-time Conditions: Zone density data from Feature 1
+Historical Performance: Route time data from past events
+
+3. Implementation Approach
+Route Types Strategy
+1. Pilgrim Route: Shortest path + mandatory facility stops + cultural significance
+2. VIP Route: Security-optimized + wide roads + minimal crowd exposure
+3. Accessible Route: No stairs + gentle slopes + accessible facilities
+4. Emergency Route: Fastest time + ambulance-friendly roads + medical priority
+
+4. How Data Will Be Used
+Dynamic Route Calculation: Avoid crowded zones in real-time
+Facility Integration: Route through mandatory stops (water, rest areas)
+Accessibility Compliance: Ensure wheelchair/elderly friendly paths
+Emergency Optimization: Fastest routes for medical emergencies
+VIP Security: Separate lanes and controlled access routes
+
+5. Technical Implementation
+Routing Engine Core
+import osmnx as ox
+import networkx as nx
+import numpy as np
+from geopy.distance import geodesic
+from typing import List, Dict, Tuple, Optional
+class MultiPriorityRouter:
+def __init__(self):
+# Load Ujjain road network
+self.graph = self.load_ujjain_network()
+self.accessibility_graph = self.create_accessibility_graph()
+self.vip_graph = self.create_vip_graph()
+self.emergency_graph = self.create_emergency_graph()
+# Load facility data
+self.facilities = self.load_facility_data()
+# Zone manager for crowd data
+self.zone_manager = ZoneManager()
+def load_ujjain_network(self) -> nx.MultiDiGraph:
+"""Load road network from OpenStreetMap"""
+try:
+# Try to load from cache first
+graph = ox.load_graphml('ujjain_network.graphml')
+except:
+# Download from OSM
+graph = ox.graph_from_place(
+"Ujjain, Madhya Pradesh, India",
+network_type='all'
+)
+# Add elevation data for accessibility routing
+graph = ox.add_node_elevations_google(graph, api_key=None)
+
+# Use free SRTM d
+
+# Cache for future use
+ox.save_graphml(graph, 'ujjain_network.graphml')
+return graph
+def create_accessibility_graph(self) -> nx.MultiDiGraph:
+"""Create modified graph for accessibility routing"""
+# Copy original graph
+acc_graph = self.graph.copy()
+# Remove edges that are not wheelchair accessible
+edges_to_remove = []
+for u, v, key, data in acc_graph.edges(keys=True, data=True):
+# Remove stairs
+if data.get('highway') in ['steps', 'footway'] and 'ramp' not in data.get('wh
+edges_to_remove.append((u, v, key))
+
+continue
+# Calculate slope if elevation data available
+u_elevation = acc_graph.nodes[u].get('elevation', 0)
+v_elevation = acc_graph.nodes[v].get('elevation', 0)
+length = data.get('length', 100)
+if length > 0:
+slope = abs(u_elevation - v_elevation) / length
+# Remove steep slopes (>8% grade)
+if slope > 0.08:
+edges_to_remove.append((u, v, key))
+continue
+# Modify weight for accessibility preferences
+accessibility_weight = 1.0
+# Prefer wider roads
+if data.get('highway') in ['primary', 'secondary', 'tertiary']:
+accessibility_weight *= 0.8
+elif data.get('highway') in ['footway', 'path']:
+accessibility_weight *= 1.5
+# Update edge weight
+data['accessibility_weight'] = data.get('length', 100) * accessibility_weight
+# Remove inaccessible edges
+acc_graph.remove_edges_from(edges_to_remove)
+return acc_graph
+def create_vip_graph(self) -> nx.MultiDiGraph:
+"""Create graph optimized for VIP movement"""
+vip_graph = self.graph.copy()
+for u, v, key, data in vip_graph.edges(keys=True, data=True):
+vip_weight = data.get('length', 100)
+# Prefer major roads with security advantages
+road_type = data.get('highway', '')
+if road_type in ['primary', 'secondary', 'trunk']:
+vip_weight *= 0.6 # Strongly prefer main roads
+elif road_type in ['residential', 'service']:
+vip_weight *= 1.8 # Avoid narrow residential roads
+elif road_type in ['footway', 'path']:
+vip_weight *= 3.0 # Strongly avoid pedestrian-only paths
+# Avoid high-density zones
+zone_penalty = self.calculate_zone_penalty(u, v)
+vip_weight *= zone_penalty
+data['vip_weight'] = vip_weight
+return vip_graph
+
+def create_emergency_graph(self) -> nx.MultiDiGraph:
+"""Create graph optimized for emergency vehicles"""
+emergency_graph = self.graph.copy()
+for u, v, key, data in emergency_graph.edges(keys=True, data=True):
+emergency_weight = data.get('length', 100)
+# Optimize for ambulance/emergency vehicle access
+road_type = data.get('highway', '')
+if road_type in ['primary', 'secondary', 'tertiary', 'trunk']:
+emergency_weight *= 0.5 # Fast major roads
+elif road_type == 'residential':
+emergency_weight *= 1.2 # Moderate penalty for residential
+elif road_type in ['footway', 'path', 'steps']:
+emergency_weight *= 10.0 # Heavy penalty for non-vehicle roads
+# Consider road width
+lanes = data.get('lanes', 1)
+if isinstance(lanes, str):
+try:
+lanes = int(lanes)
+except:
+lanes = 1
+if lanes >= 4:
+emergency_weight *= 0.7
+elif lanes <= 1:
+emergency_weight *= 1.5
+
+# Prefer wide roads
+# Avoid narrow roads
+
+data['emergency_weight'] = emergency_weight
+return emergency_graph
+async def calculate_route(self, start: List[float], end: List[float],
+route_type: str = "pilgrim",
+preferences: Dict = None) -> Dict:
+"""Main route calculation function"""
+preferences = preferences or {}
+# Find nearest nodes to start/end coordinates
+start_node = ox.nearest_nodes(self.graph, start[0], start[1])
+end_node = ox.nearest_nodes(self.graph, end[0], end[1])
+if route_type == "pilgrim":
+return await self.calculate_pilgrim_route(start_node, end_node, preferences)
+elif route_type == "accessible":
+return await self.calculate_accessible_route(start_node, end_node, preference
+elif route_type == "vip":
+return await self.calculate_vip_route(start_node, end_node, preferences)
+elif route_type == "emergency":
+return await self.calculate_emergency_route(start_node, end_node, preferences
+else:
+raise ValueError(f"Unknown route type: {route_type}")
+
+async def calculate_pilgrim_route(self, start_node, end_node, preferences: Dict) -> D
+"""Calculate route optimized for pilgrims"""
+# Get current zone conditions
+zone_weights = await self.get_zone_weights()
+# Apply dynamic weights based on crowd conditions
+weighted_graph = self.apply_zone_weights(self.graph, zone_weights)
+try:
+# Calculate shortest path with current conditions
+route = nx.shortest_path(
+weighted_graph,
+start_node,
+end_node,
+weight='dynamic_weight'
+)
+# Convert to coordinates
+waypoints = [(weighted_graph.nodes[node]['x'], weighted_graph.nodes[node]['y'
+for node in route]
+# Add mandatory facility stops
+if preferences.get('require_water_stops', True):
+waypoints = await self.add_facility_stops(waypoints, 'water', max_detour=
+if preferences.get('require_rest_stops', False):
+waypoints = await self.add_facility_stops(waypoints, 'rest', max_detour=3
+# Calculate route metrics
+total_distance = self.calculate_route_distance(waypoints)
+estimated_time = self.calculate_walking_time(total_distance, route_type="pilg
+# Find nearby facilities
+nearby_facilities = self.find_nearby_facilities(waypoints, radius=500)
+# Check zone alerts along route
+zone_alerts = await self.check_route_zones(waypoints)
+return {
+"route_id": f"pilgrim_{start_node}_{end_node}_{int(datetime.now().timesta
+"type": "pilgrim",
+"waypoints": waypoints,
+"distance": total_distance,
+"estimated_time": estimated_time,
+"difficulty_level": "moderate",
+"facilities": nearby_facilities,
+"zone_alerts": zone_alerts,
+"cultural_points": await self.find_cultural_points(waypoints),
+"alternative_routes": await self.generate_alternatives(start_node, end_no
+}
+except nx.NetworkXNoPath:
+# Fallback route if no path found
+return await self.calculate_fallback_route(start_node, end_node, "pilgrim")
+
+async def calculate_accessible_route(self, start_node, end_node, preferences: Dict) """Calculate wheelchair/elderly accessible route"""
+try:
+route = nx.shortest_path(
+self.accessibility_graph,
+start_node,
+end_node,
+weight='accessibility_weight'
+)
+waypoints = [(self.accessibility_graph.nodes[node]['x'],
+self.accessibility_graph.nodes[node]['y'])
+for node in route]
+# Ensure accessible facilities
+waypoints = await self.add_facility_stops(waypoints, 'accessible_toilet', max
+waypoints = await self.add_facility_stops(waypoints, 'accessible_water', max_
+total_distance = self.calculate_route_distance(waypoints)
+estimated_time = self.calculate_walking_time(total_distance, route_type="acce
+# Calculate accessibility score
+accessibility_score = self.calculate_accessibility_score(route)
+return {
+"route_id": f"accessible_{start_node}_{end_node}_{int(datetime.now().time
+"type": "accessible",
+"waypoints": waypoints,
+"distance": total_distance,
+"estimated_time": estimated_time,
+"difficulty_level": "easy",
+"accessibility_score": accessibility_score,
+"facilities": self.find_nearby_facilities(waypoints, radius=300, accessib
+"zone_alerts": await self.check_route_zones(waypoints),
+"ramp_locations": self.find_ramps_along_route(waypoints),
+"rest_areas": self.find_rest_areas(waypoints, accessible=True)
+}
+except nx.NetworkXNoPath:
+return await self.calculate_fallback_route(start_node, end_node, "accessible"
+async def calculate_vip_route(self, start_node, end_node, preferences: Dict) -> Dict:
+"""Calculate VIP/security-optimized route"""
+try:
+route = nx.shortest_path(
+self.vip_graph,
+start_node,
+end_node,
+weight='vip_weight'
+)
+waypoints = [(self.vip_graph.nodes[node]['x'],
+self.vip_graph.nodes[node]['y'])
+for node in route]
+
+total_distance = self.calculate_route_distance(waypoints)
+estimated_time = self.calculate_travel_time(total_distance, mode="vehicle")
+# Security analysis
+security_score = self.calculate_security_score(route)
+crowd_exposure = await self.calculate_crowd_exposure(waypoints)
+return {
+"route_id": f"vip_{start_node}_{end_node}_{int(datetime.now().timestamp()
+"type": "vip",
+"waypoints": waypoints,
+"distance": total_distance,
+"estimated_time": estimated_time,
+"difficulty_level": "easy",
+"security_score": security_score,
+"crowd_exposure": crowd_exposure,
+"road_width": self.analyze_road_widths(route),
+"security_posts": self.find_security_posts(waypoints),
+"alternative_routes": await self.generate_alternatives(start_node, end_no
+"evacuation_points": self.find_evacuation_points(waypoints)
+}
+except nx.NetworkXNoPath:
+return await self.calculate_fallback_route(start_node, end_node, "vip")
+async def calculate_emergency_route(self, start_node, end_node, preferences: Dict) ->
+"""Calculate fastest emergency vehicle route"""
+try:
+route = nx.shortest_path(
+self.emergency_graph,
+start_node,
+end_node,
+weight='emergency_weight'
+)
+waypoints = [(self.emergency_graph.nodes[node]['x'],
+self.emergency_graph.nodes[node]['y'])
+for node in route]
+total_distance = self.calculate_route_distance(waypoints)
+estimated_time = self.calculate_travel_time(total_distance, mode="emergency")
+# Emergency-specific analysis
+road_conditions = self.analyze_emergency_conditions(route)
+return {
+"route_id": f"emergency_{start_node}_{end_node}_{int(datetime.now().times
+"type": "emergency",
+"waypoints": waypoints,
+"distance": total_distance,
+"estimated_time": estimated_time,
+"priority": "critical",
+"road_conditions": road_conditions,
+"medical_facilities": self.find_medical_facilities(waypoints),
+
+"traffic_signals": self.find_traffic_signals(waypoints),
+"narrow_sections": self.find_narrow_sections(route),
+"alternative_routes": await self.generate_alternatives(start_node, end_no
+}
+except nx.NetworkXNoPath:
+return await self.calculate_fallback_route(start_node, end_node, "emergency")
+
+Facility Integration System
+class FacilityManager:
+def __init__(self):
+self.facilities = self.load_ujjain_facilities()
+def load_ujjain_facilities(self) -> Dict:
+"""Load actual Ujjain infrastructure data"""
+return {
+"water_points": [
+{"id": "w1", "location": [75.7851, 23.1772], "type": "public_tap", "acces
+{"id": "w2", "location": [75.7863, 23.1790], "type": "water_tank", "acces
+{"id": "w3", "location": [75.7845, 23.1760], "type": "tube_well", "access
+# ... more water points
+],
+"medical_facilities": [
+{"id": "m1", "location": [75.7840, 23.1770], "type": "primary_health_cent
+{"id": "m2", "location": [75.7880, 23.1820], "type": "mobile_medical_unit
+# ... more medical facilities
+],
+"toilets": [
+{"id": "t1", "location": [75.7847, 23.1775], "type": "public_toilet", "ac
+{"id": "t2", "location": [75.7865, 23.1795], "type": "mobile_toilet", "ac
+# ... more toilet facilities
+],
+"rest_areas": [
+{"id": "r1", "location": [75.7855, 23.1785], "type": "covered_shelter", "
+{"id": "r2", "location": [75.7870, 23.1800], "type": "garden_area", "acce
+# ... more rest areas
+]
+}
+def find_facilities_near_route(self, waypoints: List[Tuple], facility_type: str,
+radius: int = 500, accessible_only: bool = False) -> Lis
+"""Find facilities within radius of route"""
+facilities = self.facilities.get(f"{facility_type}s", [])
+nearby = []
+for facility in facilities:
+if accessible_only and not facility.get('accessible', False):
+continue
+facility_location = facility['location']
+# Check distance from each waypoint
+min_distance = float('inf')
+closest_waypoint = None
+
+for i, waypoint in enumerate(waypoints):
+distance = geodesic(waypoint, facility_location).meters
+if distance < min_distance:
+min_distance = distance
+closest_waypoint = i
+if min_distance <= radius:
+nearby.append({
+**facility,
+"distance_from_route": min_distance,
+"closest_waypoint": closest_waypoint
+})
+return sorted(nearby, key=lambda x: x['distance_from_route'])
+
+6. Full Implementation Plan
+Day 1: Core Routing (6 Hours)
+1. Hour 1: Set up OSM data download and graph creation for Ujjain
+2. Hour 2: Implement basic shortest path routing with NetworkX
+3. Hour 3: Create accessibility graph with elevation and slope analysis
+4. Hour 4: Build VIP routing with security preferences
+5. Hour 5: Implement emergency routing with vehicle optimization
+6. Hour 6: Create facility manager and integration system
+
+Day 2: Advanced Features (4 Hours)
+1. Hour 1: Add dynamic zone weight integration with real-time crowd data
+2. Hour 2: Implement facility stop insertion along routes
+3. Hour 3: Create alternative route generation for each route type
+4. Hour 4: Add route analytics (security scores, accessibility ratings)
+
+Integration Points
+Zone Manager: Real-time crowd data influences route weights
+WebSocket: Route updates broadcast when conditions change
+Frontend: Multi-route visualization with different colors per type
+Alerts: Route warnings when passing through critical zones
+
+API Endpoints
+@app.post("/api/routes/calculate")
+async def calculate_route(route_request: RouteRequest):
+"""Calculate route based on type and preferences"""
+@app.get("/api/routes/{route_id}")
+async def get_route_details(route_id: str):
+"""Get detailed route information"""
+@app.post("/api/routes/compare")
+async def compare_routes(start: List[float], end: List[float]):
+"""Compare all 4 route types side by side"""
+@app.get("/api/routes/{route_id}/alternatives")
+async def get_alternative_routes(route_id: str):
+"""Get alternative routes of same type"""
+
+FEATURE 3: WEBSOCKET LIVE DATA STREAMING
+Priority: CRITICAL - Technical excellence demonstration
+
+1. Data Required
+{
+"websocket_messages": {
+"zone_update": {
+"type": "zone_update",
+"zone_id": "ramghat_main",
+"data": {
+"current_density": 18500,
+"status": "moderate",
+"percentage_full": 65.5,
+"trend": "increasing",
+"timestamp": "2025-10-06T09:30:15Z"
+}
+},
+"route_update": {
+"type": "route_update",
+"route_id": "pilgrim_123",
+"data": {
+"estimated_time": 32,
+"status": "delayed",
+"affected_zones": ["ramghat_main"],
+"alternative_suggested": true
+}
+},
+"incident_alert": {
+"type": "incident_alert",
+"incident_id": "med_001",
+"data": {
+"type": "medical_emergency",
+
+"location": [75.7851, 23.1772],
+"severity": "high",
+"response_time": "2 minutes",
+"resources_deployed": ["ambulance_01", "volunteers_3"]
+}
+},
+"system_status": {
+"type": "system_status",
+"data": {
+"active_connections": 847,
+"data_refresh_rate": "2.3 seconds",
+"system_health": "optimal",
+"last_update": "2025-10-06T09:30:15Z"
+}
+}
+}
+}
+
+2. Data Sources
+Zone Manager: Real-time crowd density updates
+Routing Engine: Dynamic route recalculations
+Incident System: Emergency and alert management
+Weather API: Environmental condition changes
+System Monitoring: Performance and health metrics
+
+3. Implementation Approach
+WebSocket Architecture Strategy
+1. Connection Management: Handle thousands of concurrent connections
+2. Message Broadcasting: Efficient fanout to all connected clients
+3. Data Filtering: Send relevant updates based on client preferences
+4. Reconnection Logic: Automatic recovery from network issues
+5. Authentication: Secure connections for different user types
+
+4. How Data Will Be Used
+Real-Time Dashboard Updates: Live metrics and visualizations
+Map Visualization: Dynamic zone colors and route overlays
+Alert Notifications: Instant emergency and status alerts
+Performance Monitoring: System health and connection status
+User Experience: Seamless real-time interaction
+
+5. Technical Implementation
+WebSocket Manager Core
+import asyncio
+import json
+import redis
+import websockets
+from fastapi import WebSocket, WebSocketDisconnect
+from typing import Dict, List, Set, Optional
+from datetime import datetime
+import logging
+class WebSocketManager:
+def __init__(self):
+# Active WebSocket connections
+self.active_connections: Dict[str, WebSocket] = {}
+# Client subscriptions (which data types each client wants)
+self.client_subscriptions: Dict[str, Set[str]] = {}
+# Redis for pub/sub messaging
+self.redis_client = redis.Redis(host='localhost', port=6379, decode_responses=Tru
+self.pubsub = self.redis_client.pubsub()
+# Background tasks
+self.background_tasks: Set[asyncio.Task] = set()
+# Message queue for reliable delivery
+self.message_queue: asyncio.Queue = asyncio.Queue()
+# Performance metrics
+self.metrics = {
+"total_connections": 0,
+"active_connections": 0,
+"messages_sent": 0,
+"messages_failed": 0,
+"average_latency": 0.0
+}
+async def connect(self, websocket: WebSocket, client_id: str,
+subscriptions: List[str] = None) -> None:
+"""Accept new WebSocket connection"""
+await websocket.accept()
+# Store connection
+self.active_connections[client_id] = websocket
+self.client_subscriptions[client_id] = set(subscriptions or ['all'])
+# Update metrics
+self.metrics["total_connections"] += 1
+self.metrics["active_connections"] = len(self.active_connections)
+logging.info(f"Client {client_id} connected. Active connections: {len(self.active
+
+# Send initial data
+await self.send_initial_data(client_id)
+async def disconnect(self, client_id: str) -> None:
+"""Handle client disconnection"""
+if client_id in self.active_connections:
+del self.active_connections[client_id]
+if client_id in self.client_subscriptions:
+del self.client_subscriptions[client_id]
+self.metrics["active_connections"] = len(self.active_connections)
+logging.info(f"Client {client_id} disconnected. Active connections: {len(self.act
+async def send_personal_message(self, message: Dict, client_id: str) -> bool:
+"""Send message to specific client"""
+if client_id not in self.active_connections:
+return False
+try:
+websocket = self.active_connections[client_id]
+message_json = json.dumps(message)
+# Add timestamp
+message["timestamp"] = datetime.now().isoformat()
+await websocket.send_text(message_json)
+self.metrics["messages_sent"] += 1
+return True
+except Exception as e:
+logging.error(f"Failed to send message to {client_id}: {e}")
+await self.disconnect(client_id)
+self.metrics["messages_failed"] += 1
+return False
+async def broadcast(self, message: Dict, message_type: str = "all") -> int:
+"""Broadcast message to all subscribed clients"""
+if not self.active_connections:
+return 0
+# Add metadata
+message["timestamp"] = datetime.now().isoformat()
+message["server_time"] = datetime.now().timestamp()
+successful_sends = 0
+failed_clients = []
+for client_id, websocket in self.active_connections.items():
+# Check if client is subscribed to this message type
+client_subs = self.client_subscriptions.get(client_id, {'all'})
+if message_type not in client_subs and 'all' not in client_subs:
+continue
+try:
+await websocket.send_text(json.dumps(message))
+
+successful_sends += 1
+except Exception as e:
+logging.error(f"Failed to broadcast to {client_id}: {e}")
+failed_clients.append(client_id)
+# Clean up failed connections
+for client_id in failed_clients:
+await self.disconnect(client_id)
+self.metrics["messages_sent"] += successful_sends
+self.metrics["messages_failed"] += len(failed_clients)
+return successful_sends
+async def send_initial_data(self, client_id: str) -> None:
+"""Send initial data package to newly connected client"""
+# Get current zone data
+zone_data = await self.get_all_zones_data()
+# Get system status
+system_status = self.get_system_status()
+# Send initial package
+initial_package = {
+"type": "initial_data",
+"zones": zone_data,
+"system_status": system_status,
+"connection_id": client_id
+}
+await self.send_personal_message(initial_package, client_id)
+async def start_background_tasks(self) -> None:
+"""Start all background data processing tasks"""
+# Task 1: Redis subscription listener
+task1 = asyncio.create_task(self.redis_listener())
+self.background_tasks.add(task1)
+# Task 2: Zone data updates
+task2 = asyncio.create_task(self.zone_update_loop())
+self.background_tasks.add(task2)
+# Task 3: Route updates
+task3 = asyncio.create_task(self.route_update_loop())
+self.background_tasks.add(task3)
+# Task 4: System health monitoring
+task4 = asyncio.create_task(self.health_monitor_loop())
+self.background_tasks.add(task4)
+# Task 5: Metrics collection
+task5 = asyncio.create_task(self.metrics_loop())
+self.background_tasks.add(task5)
+
+logging.info("Started 5 background tasks")
+async def redis_listener(self) -> None:
+"""Listen for Redis pub/sub messages"""
+await self.pubsub.subscribe('zone_updates', 'route_updates', 'incidents', 'alerts
+while True:
+try:
+message = await self.pubsub.get_message(timeout=1.0)
+if message and message['type'] == 'message':
+channel = message['channel']
+data = json.loads(message['data'])
+# Broadcast based on channel
+if channel == 'zone_updates':
+await self.broadcast(data, 'zones')
+elif channel == 'route_updates':
+await self.broadcast(data, 'routes')
+elif channel == 'incidents':
+await self.broadcast(data, 'incidents')
+elif channel == 'alerts':
+await self.broadcast(data, 'alerts')
+except Exception as e:
+logging.error(f"Redis listener error: {e}")
+await asyncio.sleep(1)
+async def zone_update_loop(self) -> None:
+"""Send regular zone updates"""
+zone_manager = ZoneManager()
+while True:
+try:
+# Get updates for all zones
+for zone_id in ['mahakal_temple', 'ramghat', 'harsiddhi_temple', 'kal_bha
+zone_data = await zone_manager.calculate_zone_density(zone_id)
+message = {
+"type": "zone_update",
+"zone_id": zone_id,
+"data": zone_data
+}
+# Broadcast to subscribers
+await self.broadcast(message, 'zones')
+# Also publish to Redis for other services
+await self.redis_client.publish('zone_updates', json.dumps(message))
+await asyncio.sleep(3)
+
+# Update every 3 seconds
+
+except Exception as e:
+logging.error(f"Zone update loop error: {e}")
+await asyncio.sleep(5)
+async def route_update_loop(self) -> None:
+
+"""Monitor and update active routes"""
+router = MultiPriorityRouter()
+while True:
+try:
+# Get active routes from Redis
+active_routes = await self.redis_client.smembers('active_routes')
+for route_id in active_routes:
+route_data = await self.redis_client.hgetall(f"route:{route_id}")
+if route_data:
+# Recalculate route with current conditions
+start = [float(route_data['start_lng']), float(route_data['start_
+end = [float(route_data['end_lng']), float(route_data['end_lat'])
+route_type = route_data['type']
+# Get updated route
+updated_route = await router.calculate_route(start, end, route_ty
+# Check if route has changed significantly
+if self.route_changed_significantly(route_data, updated_route):
+message = {
+"type": "route_update",
+"route_id": route_id,
+"data": updated_route,
+"change_reason": "zone_conditions"
+}
+await self.broadcast(message, 'routes')
+await asyncio.sleep(10)
+
+# Update every 10 seconds
+
+except Exception as e:
+logging.error(f"Route update loop error: {e}")
+await asyncio.sleep(15)
+async def health_monitor_loop(self) -> None:
+"""Monitor system health and send updates"""
+while True:
+try:
+health_data = {
+"type": "system_health",
+"data": {
+"active_connections": len(self.active_connections),
+"memory_usage": self.get_memory_usage(),
+"cpu_usage": self.get_cpu_usage(),
+"redis_status": await self.check_redis_health(),
+"database_status": await self.check_database_health(),
+"uptime": self.get_uptime()
+}
+}
+await self.broadcast(health_data, 'system')
+await asyncio.sleep(30)
+
+# Update every 30 seconds
+
+except Exception as e:
+logging.error(f"Health monitor error: {e}")
+await asyncio.sleep(30)
+async def metrics_loop(self) -> None:
+"""Collect and broadcast performance metrics"""
+while True:
+try:
+metrics_data = {
+"type": "performance_metrics",
+"data": {
+**self.metrics,
+"timestamp": datetime.now().isoformat()
+}
+}
+await self.broadcast(metrics_data, 'metrics')
+# Reset counters
+self.metrics["messages_sent"] = 0
+self.metrics["messages_failed"] = 0
+await asyncio.sleep(60)
+
+# Update every minute
+
+except Exception as e:
+logging.error(f"Metrics loop error: {e}")
+await asyncio.sleep(60)
+
+FastAPI WebSocket Endpoints
+from fastapi import FastAPI, WebSocket, WebSocketDisconnect
+import uuid
+app = FastAPI()
+websocket_manager = WebSocketManager()
+@app.on_event("startup")
+async def startup_event():
+"""Start background tasks on application startup"""
+await websocket_manager.start_background_tasks()
+@app.websocket("/ws")
+async def websocket_endpoint(websocket: WebSocket):
+"""Main WebSocket endpoint for real-time communication"""
+client_id = str(uuid.uuid4())
+try:
+await websocket_manager.connect(websocket, client_id, ['all'])
+while True:
+# Keep connection alive and handle client messages
+data = await websocket.receive_text()
+message = json.loads(data)
+
+# Handle different message types from client
+if message.get('type') == 'subscribe':
+# Update client subscriptions
+subscriptions = message.get('subscriptions', ['all'])
+websocket_manager.client_subscriptions[client_id] = set(subscriptions)
+elif message.get('type') == 'ping':
+# Respond to ping for connection testing
+pong_message = {"type": "pong", "timestamp": datetime.now().isoformat()}
+await websocket_manager.send_personal_message(pong_message, client_id)
+elif message.get('type') == 'request_data':
+# Send specific data on request
+data_type = message.get('data_type')
+if data_type == 'zones':
+zone_data = await websocket_manager.get_all_zones_data()
+response = {"type": "zones_data", "data": zone_data}
+await websocket_manager.send_personal_message(response, client_id)
+except WebSocketDisconnect:
+await websocket_manager.disconnect(client_id)
+except Exception as e:
+logging.error(f"WebSocket error for client {client_id}: {e}")
+await websocket_manager.disconnect(client_id)
+@app.websocket("/ws/admin")
+async def admin_websocket(websocket: WebSocket):
+"""Administrative WebSocket with enhanced permissions"""
+client_id = f"admin_{str(uuid.uuid4())}"
+try:
+await websocket_manager.connect(websocket, client_id, ['all', 'admin', 'debug'])
+while True:
+data = await websocket.receive_text()
+message = json.loads(data)
+# Handle admin-specific commands
+if message.get('type') == 'trigger_emergency':
+# Manually trigger emergency for demo
+emergency_data = {
+"type": "emergency_alert",
+"data": message.get('emergency_data')
+}
+await websocket_manager.broadcast(emergency_data, 'incidents')
+elif message.get('type') == 'system_command':
+# Handle system-level commands
+command = message.get('command')
+await websocket_manager.handle_admin_command(command, client_id)
+except WebSocketDisconnect:
+await websocket_manager.disconnect(client_id)
+# HTTP endpoints for WebSocket management
+
+@app.get("/api/websocket/stats")
+async def get_websocket_stats():
+"""Get WebSocket connection statistics"""
+return {
+"active_connections": len(websocket_manager.active_connections),
+"total_connections": websocket_manager.metrics["total_connections"],
+"messages_sent": websocket_manager.metrics["messages_sent"],
+"uptime": websocket_manager.get_uptime()
+}
+@app.post("/api/websocket/broadcast")
+async def broadcast_message(message: dict):
+"""Manually broadcast message to all clients"""
+count = await websocket_manager.broadcast(message)
+return {"message": "Broadcast sent", "recipients": count}
+
+6. Full Implementation Plan
+Day 1: Core WebSocket Infrastructure (4 Hours)
+1. Hour 1: Set up FastAPI WebSocket endpoints and connection management
+2. Hour 2: Implement Redis pub/sub system for message distribution
+3. Hour 3: Create WebSocket manager with connection pooling
+4. Hour 4: Add message serialization and error handling
+
+Day 2: Advanced Features (4 Hours)
+1. Hour 1: Implement subscription filtering and selective message delivery
+2. Hour 2: Add background task system for continuous data updates
+3. Hour 3: Create performance monitoring and health checks
+4. Hour 4: Add authentication and admin WebSocket endpoints
+
+Integration Points
+Zone Manager: Publishes zone updates to Redis → WebSocket broadcasts
+Routing Engine: Route changes trigger WebSocket updates
+Frontend: Receives live updates for map and dashboard visualization
+Admin Interface: Real-time control and monitoring capabilities
+
+Performance Considerations
+Connection Pooling: Handle 1000+ concurrent connections
+Message Queuing: Ensure reliable delivery during high load
+Horizontal Scaling: Redis pub/sub enables multi-server deployment
+Graceful Degradation: Fallback to HTTP polling if WebSocket fails
+
+FEATURE 4: CRISIS SCENARIO SIMULATION
+Priority: HIGH - Government decision-maker appeal
+
+1. Data Required
+{
+"crisis_scenarios": {
+"crowd_overflow": {
+"id": "scenario_crowd_001",
+"name": "Ramghat Capacity Overflow",
+"description": "Crowd density exceeds 40% above safe capacity at main bathing area"
+"trigger_conditions": {
+"zone_id": "ramghat_main",
+"density_threshold": 21000,
+"duration_minutes": 15
+},
+"impact_assessment": {
+"severity": "high",
+"estimated_duration": "2-3 hours",
+"affected_zones": ["ramghat_main", "ramghat_approach", "shipra_north"],
+"people_affected": 45000,
+"risk_factors": ["stampede", "heat_exhaustion", "medical_emergency"]
+},
+"response_protocol": {
+"immediate_actions": [
+"close_ramghat_entry",
+"redirect_to_alternative_ghats",
+"deploy_additional_medical_teams",
+"activate_emergency_announcements"
+],
+"resource_allocation": {
+"volunteers": 25,
+"medical_teams": 4,
+"security_personnel": 15,
+"announcement_systems": 8
+},
+"timeline": {
+"0_minutes": "Detect overflow condition",
+"2_minutes": "Activate emergency protocol",
+"5_minutes": "Begin crowd redirection",
+"15_minutes": "Alternative routes operational",
+"30_minutes": "Density back to safe levels"
+}
+}
+}
+}
+}
+
+2. Data Sources
+Real-time Zone Data: From Zone Manager for trigger detection
+Historical Crisis Data: Past Kumbh Mela incident reports and responses
+Resource Database: Available volunteers, medical teams, equipment
+Government Protocols: Official emergency response procedures
+Weather Conditions: Environmental factors affecting crowd behavior
+
+3. Implementation Approach
+Crisis Detection Strategy
+1. Automated Triggers: Real-time monitoring for threshold breaches
+2. Manual Activation: Admin interface for demonstration purposes
+3. Predictive Warnings: Early detection before crisis occurs
+4. Cascading Effects: How one crisis triggers related problems
+5. Resolution Tracking: Monitor response effectiveness
+
+4. How Data Will Be Used
+Real-time Detection: Automatically trigger crisis protocols
+Response Coordination: Guide emergency resource deployment
+Impact Visualization: Show affected areas and people
+Decision Support: Provide government officials with response options
+Performance Analysis: Track response time and effectiveness
+
+5. Technical Implementation
+Crisis Simulation Engine
+import asyncio
+import json
+from datetime import datetime, timedelta
+from typing import Dict, List, Optional
+from enum import Enum
+class CrisisType(Enum):
+CROWD_OVERFLOW = "crowd_overflow"
+VIP_MOVEMENT = "vip_movement"
+WEATHER_EMERGENCY = "weather_emergency"
+MEDICAL_EMERGENCY = "medical_emergency"
+INFRASTRUCTURE_FAILURE = "infrastructure_failure"
+SECURITY_THREAT = "security_threat"
+class CrisisSeverity(Enum):
+
+LOW = "low"
+MEDIUM = "medium"
+HIGH = "high"
+CRITICAL = "critical"
+class CrisisSimulator:
+def __init__(self):
+self.active_crises: Dict[str, Dict] = {}
+self.crisis_scenarios = self.load_crisis_scenarios()
+self.response_protocols = self.load_response_protocols()
+self.resource_manager = ResourceManager()
+self.zone_manager = ZoneManager()
+self.websocket_manager = WebSocketManager()
+def load_crisis_scenarios(self) -> Dict:
+"""Load predefined crisis scenarios"""
+return {
+"crowd_overflow_ramghat": {
+"name": "Ramghat Capacity Overflow",
+"type": CrisisType.CROWD_OVERFLOW,
+"severity": CrisisSeverity.HIGH,
+"trigger_conditions": {
+"zone_id": "ramghat_main",
+"density_threshold": 25000, # 40% above safe capacity
+"sustained_minutes": 10
+},
+"impact_radius": 1000, # meters
+"affected_zones": ["ramghat_main", "ramghat_approach", "mahakal_corridor"
+"estimated_people_affected": 45000,
+"risk_factors": [
+"stampede_risk",
+"heat_exhaustion",
+"panic_behavior",
+"infrastructure_strain"
+],
+"response_time_target": 180, # 3 minutes
+"resolution_time_estimate": 120 # 2 hours
+},
+"vip_unscheduled_arrival": {
+"name": "Unscheduled VIP Movement",
+"type": CrisisType.VIP_MOVEMENT,
+"severity": CrisisSeverity.MEDIUM,
+"trigger_conditions": {
+"notification_time": 30, # 30 minutes advance notice
+"route_length": 2500, # meters
+"crowd_displacement_required": 15000
+},
+"impact_radius": 500,
+"affected_zones": ["mahakal_temple", "vip_corridor_a", "security_checkpoi
+"estimated_people_affected": 20000,
+"risk_factors": [
+"crowd_displacement",
+"route_congestion",
+"security_concerns"
+],
+
+"response_time_target": 300, # 5 minutes
+"resolution_time_estimate": 45
+# 45 minutes
+},
+"extreme_weather": {
+"name": "Heat Wave Emergency",
+"type": CrisisType.WEATHER_EMERGENCY,
+"severity": CrisisSeverity.HIGH,
+"trigger_conditions": {
+"temperature_threshold": 47, # Celsius
+"humidity_threshold": 80,
+# Percentage
+"sustained_hours": 2
+},
+"impact_radius": 5000, # City-wide
+"affected_zones": ["all_outdoor_zones"],
+"estimated_people_affected": 200000,
+"risk_factors": [
+"heat_stroke",
+"dehydration",
+"medical_emergencies",
+"crowd_behavior_changes"
+],
+"response_time_target": 600,
+# 10 minutes
+"resolution_time_estimate": 360 # 6 hours
+},
+"medical_mass_casualty": {
+"name": "Mass Medical Emergency",
+"type": CrisisType.MEDICAL_EMERGENCY,
+"severity": CrisisSeverity.CRITICAL,
+"trigger_conditions": {
+"casualties_count": 15,
+"incident_radius": 200, # meters
+"severity_level": "multiple_serious"
+},
+"impact_radius": 800,
+"affected_zones": ["incident_zone", "evacuation_routes"],
+"estimated_people_affected": 5000,
+"risk_factors": [
+"secondary_casualties",
+"panic_evacuation",
+"medical_resource_strain",
+"access_route_blocking"
+],
+"response_time_target": 120, # 2 minutes
+"resolution_time_estimate": 180 # 3 hours
+}
+}
+async def monitor_crisis_conditions(self) -> None:
+"""Continuously monitor for crisis trigger conditions"""
+while True:
+try:
+# Check each scenario's trigger conditions
+for scenario_id, scenario in self.crisis_scenarios.items():
+
+if scenario_id in self.active_crises:
+continue # Skip if crisis already active
+# Evaluate trigger conditions
+trigger_met = await self.evaluate_trigger_conditions(scenario)
+if trigger_met:
+await self.activate_crisis(scenario_id, scenario)
+# Check active crises for resolution
+await self.check_crisis_resolution()
+await asyncio.sleep(30)
+
+# Check every 30 seconds
+
+except Exception as e:
+logging.error(f"Crisis monitoring error: {e}")
+await asyncio.sleep(30)
+async def evaluate_trigger_conditions(self, scenario: Dict) -> bool:
+"""Check if scenario trigger conditions are met"""
+conditions = scenario["trigger_conditions"]
+crisis_type = scenario["type"]
+if crisis_type == CrisisType.CROWD_OVERFLOW:
+zone_id = conditions["zone_id"]
+threshold = conditions["density_threshold"]
+# Get current zone data
+zone_data = await self.zone_manager.calculate_zone_density(zone_id)
+current_density = zone_data["current_density"]
+if current_density >= threshold:
+# Check if condition sustained for required time
+sustained_time = await self.check_sustained_condition(
+zone_id, threshold, conditions["sustained_minutes"]
+)
+return sustained_time
+elif crisis_type == CrisisType.WEATHER_EMERGENCY:
+temp_threshold = conditions["temperature_threshold"]
+humidity_threshold = conditions["humidity_threshold"]
+weather_data = await self.get_current_weather()
+return (weather_data["temperature"] >= temp_threshold and
+weather_data["humidity"] >= humidity_threshold)
+# Add more trigger evaluations for other crisis types
+return False
+async def activate_crisis(self, scenario_id: str, scenario: Dict) -> None:
+"""Activate crisis response protocol"""
+crisis_id = f"crisis_{scenario_id}_{int(datetime.now().timestamp())}"
+# Create crisis instance
+
+crisis_instance = {
+"id": crisis_id,
+"scenario_id": scenario_id,
+"name": scenario["name"],
+"type": scenario["type"].value,
+"severity": scenario["severity"].value,
+"start_time": datetime.now().isoformat(),
+"status": "active",
+"affected_zones": scenario["affected_zones"],
+"people_affected": scenario["estimated_people_affected"],
+"response_actions": [],
+"resources_deployed": {},
+"timeline": [],
+"resolution_progress": 0 # Percentage
+}
+# Store active crisis
+self.active_crises[crisis_id] = crisis_instance
+# Log crisis activation
+logging.critical(f"CRISIS ACTIVATED: {scenario['name']} [{crisis_id}]")
+# Initiate emergency response
+await self.initiate_emergency_response(crisis_id, scenario)
+# Broadcast crisis alert
+crisis_alert = {
+"type": "crisis_alert",
+"crisis_data": crisis_instance
+}
+await self.websocket_manager.broadcast(crisis_alert, "incidents")
+# Update zone statuses
+await self.update_affected_zones(scenario["affected_zones"], "crisis")
+async def initiate_emergency_response(self, crisis_id: str, scenario: Dict) -> None:
+"""Execute emergency response protocol"""
+crisis = self.active_crises[crisis_id]
+response_protocol = self.response_protocols.get(scenario["type"].value, {})
+# Execute immediate actions
+immediate_actions = response_protocol.get("immediate_actions", [])
+for action in immediate_actions:
+success = await self.execute_response_action(crisis_id, action)
+# Record action in timeline
+timeline_entry = {
+"timestamp": datetime.now().isoformat(),
+"action": action,
+"status": "completed" if success else "failed",
+"duration": self.calculate_action_duration(action)
+}
+crisis["timeline"].append(timeline_entry)
+crisis["response_actions"].append(action)
+
+# Deploy resources
+resource_allocation = response_protocol.get("resource_allocation", {})
+await self.deploy_crisis_resources(crisis_id, resource_allocation)
+# Start resolution monitoring
+asyncio.create_task(self.monitor_crisis_resolution(crisis_id))
+async def execute_response_action(self, crisis_id: str, action: str) -> bool:
+"""Execute specific response action"""
+try:
+if action == "close_ramghat_entry":
+# Simulate closing access to overflow area
+await self.zone_manager.set_zone_access(
+"ramghat_main",
+access_level="restricted"
+)
+elif action == "redirect_to_alternative_ghats":
+# Update routing to avoid congested area
+await self.update_routing_restrictions(
+restricted_zones=["ramghat_main"],
+alternative_zones=["shipra_north", "harsiddhi_ghat"]
+)
+elif action == "deploy_additional_medical_teams":
+# Allocate medical resources
+await self.resource_manager.deploy_medical_teams(
+crisis_id=crisis_id,
+teams_required=4,
+location="ramghat_main"
+)
+elif action == "activate_emergency_announcements":
+# Broadcast emergency messages
+await self.broadcast_emergency_announcement(
+crisis_id=crisis_id,
+message_type="crowd_redirection"
+)
+return True
+except Exception as e:
+logging.error(f"Failed to execute action {action}: {e}")
+return False
+async def monitor_crisis_resolution(self, crisis_id: str) -> None:
+"""Monitor crisis resolution progress"""
+crisis = self.active_crises.get(crisis_id)
+if not crisis:
+return
+scenario = self.crisis_scenarios[crisis["scenario_id"]]
+resolution_target = scenario["resolution_time_estimate"]
+start_time = datetime.fromisoformat(crisis["start_time"])
+
+while crisis["status"] == "active":
+# Calculate progress
+elapsed_minutes = (datetime.now() - start_time).total_seconds() / 60
+progress = min((elapsed_minutes / resolution_target) * 100, 100)
+crisis["resolution_progress"] = progress
+# Check resolution conditions
+if await self.check_resolution_conditions(crisis_id, scenario):
+await self.resolve_crisis(crisis_id)
+break
+# Broadcast progress update
+progress_update = {
+"type": "crisis_progress",
+"crisis_id": crisis_id,
+"progress": progress,
+"timeline": crisis["timeline"]
+}
+await self.websocket_manager.broadcast(progress_update, "incidents")
+await asyncio.sleep(30)
+
+# Update every 30 seconds
+
+async def check_resolution_conditions(self, crisis_id: str, scenario: Dict) -> bool:
+"""Check if crisis resolution conditions are met"""
+crisis = self.active_crises[crisis_id]
+crisis_type = scenario["type"]
+if crisis_type == CrisisType.CROWD_OVERFLOW:
+# Check if density returned to safe levels
+zone_id = scenario["trigger_conditions"]["zone_id"]
+zone_data = await self.zone_manager.calculate_zone_density(zone_id)
+safe_capacity = self.zone_manager.zones[zone_id]['capacity']['safe']
+return zone_data["current_density"] <= safe_capacity
+elif crisis_type == CrisisType.WEATHER_EMERGENCY:
+# Check if weather conditions improved
+weather_data = await self.get_current_weather()
+return weather_data["temperature"] < scenario["trigger_conditions"]["temperat
+# Default resolution after estimated time
+start_time = datetime.fromisoformat(crisis["start_time"])
+elapsed_minutes = (datetime.now() - start_time).total_seconds() / 60
+return elapsed_minutes >= scenario["resolution_time_estimate"]
+async def resolve_crisis(self, crisis_id: str) -> None:
+"""Mark crisis as resolved and clean up"""
+crisis = self.active_crises.get(crisis_id)
+if not crisis:
+return
+# Update crisis status
+crisis["status"] = "resolved"
+
+crisis["end_time"] = datetime.now().isoformat()
+crisis["resolution_progress"] = 100
+# Calculate total duration
+start_time = datetime.fromisoformat(crisis["start_time"])
+duration = (datetime.now() - start_time).total_seconds() / 60
+crisis["total_duration_minutes"] = duration
+# Release deployed resources
+await self.resource_manager.release_crisis_resources(crisis_id)
+# Restore normal zone operations
+affected_zones = crisis["affected_zones"]
+await self.restore_normal_operations(affected_zones)
+# Broadcast resolution
+resolution_alert = {
+"type": "crisis_resolved",
+"crisis_data": crisis
+}
+await self.websocket_manager.broadcast(resolution_alert, "incidents")
+# Archive crisis data
+await self.archive_crisis_data(crisis_id)
+# Remove from active crises
+del self.active_crises[crisis_id]
+logging.info(f"Crisis resolved: {crisis['name']} (Duration: {duration:.1f} minute
+# Manual Crisis Triggering for Demo
+async def trigger_demo_crisis(self, scenario_id: str, custom_params: Dict = None) ->
+"""Manually trigger crisis for demonstration purposes"""
+if scenario_id not in self.crisis_scenarios:
+raise ValueError(f"Unknown scenario: {scenario_id}")
+scenario = self.crisis_scenarios[scenario_id].copy()
+# Apply custom parameters if provided
+if custom_params:
+scenario.update(custom_params)
+# Force activation regardless of conditions
+crisis_id = f"demo_crisis_{scenario_id}_{int(datetime.now().timestamp())}"
+await self.activate_crisis(crisis_id, scenario)
+return crisis_id
+
+Resource Management System
+class ResourceManager:
+def __init__(self):
+self.available_resources = self.load_resource_inventory()
+self.deployed_resources: Dict[str, List] = {}
+def load_resource_inventory(self) -> Dict:
+"""Load available emergency resources"""
+return {
+"medical_teams": [
+{"id": "med_01", "type": "ambulance", "location": [75.7840, 23.1770], "st
+{"id": "med_02", "type": "first_aid", "location": [75.7860, 23.1790], "st
+{"id": "med_03", "type": "paramedic", "location": [75.7850, 23.1780], "st
+{"id": "med_04", "type": "mobile_clinic", "location": [75.7870, 23.1800],
+],
+"volunteers": [
+{"id": f"vol_{i:03d}", "skills": ["crowd_control", "first_aid"],
+"location": [75.785 + (i*0.001), 23.178 + (i*0.001)], "status": "availab
+for i in range(50) # 50 volunteers
+],
+"security_personnel": [
+{"id": f"sec_{i:03d}", "type": "crowd_control",
+"location": [75.784 + (i*0.002), 23.177 + (i*0.002)], "status": "availab
+for i in range(25) # 25 security personnel
+],
+"equipment": {
+"barriers": 100,
+"loudspeakers": 20,
+"medical_kits": 50,
+"water_tanks": 15,
+"generators": 8
+}
+}
+async def deploy_medical_teams(self, crisis_id: str, teams_required: int,
+location: str) -> List[str]:
+"""Deploy medical teams to crisis location"""
+available_teams = [
+team for team in self.available_resources["medical_teams"]
+if team["status"] == "available"
+]
+deployed_team_ids = []
+for i in range(min(teams_required, len(available_teams))):
+team = available_teams[i]
+team["status"] = "deployed"
+team["crisis_id"] = crisis_id
+team["deployment_time"] = datetime.now().isoformat()
+deployed_team_ids.append(team["id"])
+# Track deployment
+if crisis_id not in self.deployed_resources:
+self.deployed_resources[crisis_id] = []
+
+self.deployed_resources[crisis_id].extend(deployed_team_ids)
+return deployed_team_ids
+
+6. Full Implementation Plan
+Day 2: Crisis System Development (6 Hours)
+1. Hour 1: Create crisis scenario definitions and trigger conditions
+2. Hour 2: Implement crisis detection and monitoring system
+3. Hour 3: Build response protocol execution engine
+4. Hour 4: Create resource management and deployment system
+5. Hour 5: Add crisis resolution tracking and analytics
+6. Hour 6: Implement manual crisis triggering for demos
+
+Integration Points
+Zone Manager: Triggers based on crowd density thresholds
+WebSocket: Real-time crisis alerts and progress updates
+Routing Engine: Dynamic route changes during crises
+Frontend: Crisis visualization and response tracking
+
+API Endpoints
+@app.post("/api/crisis/trigger/{scenario_id}")
+async def trigger_crisis(scenario_id: str, params: dict = None):
+"""Manually trigger crisis scenario for demo"""
+@app.get("/api/crisis/active")
+async def get_active_crises():
+"""Get all currently active crises"""
+@app.get("/api/crisis/{crisis_id}")
+async def get_crisis_details(crisis_id: str):
+"""Get detailed crisis information and timeline"""
+@app.post("/api/crisis/{crisis_id}/resolve")
+async def force_resolve_crisis(crisis_id: str):
+"""Manually resolve crisis for demo purposes"""
+
+This detailed implementation plan provides a comprehensive roadmap for building all core
+features. Each feature builds on the previous ones, creating a cohesive system that
+demonstrates real intelligence, government readiness, and technical excellence needed to win
+the hackathon.
+
+
